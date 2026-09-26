@@ -1,0 +1,92 @@
+import os
+import json
+import base64
+import hashlib
+from pathlib import Path
+from getpass import getpass
+
+
+class VeyronVault:
+    def __init__(self, path="vault.dat"):
+        self.path = Path(path)
+
+    def _derive_key(self, password: str) -> bytes:
+        return hashlib.sha256(password.encode()).digest()
+
+    def _xor(self, data: bytes, key: bytes) -> bytes:
+        return bytes(
+            value ^ key[index % len(key)]
+            for index, value in enumerate(data)
+        )
+
+    def save(self, data: dict, password: str):
+        key = self._derive_key(password)
+        raw = json.dumps(data).encode()
+        encrypted = self._xor(raw, key)
+
+        self.path.write_bytes(
+            base64.b64encode(encrypted)
+        )
+
+    def load(self, password: str) -> dict:
+        if not self.path.exists():
+            return {}
+
+        key = self._derive_key(password)
+        encrypted = base64.b64decode(
+            self.path.read_bytes()
+        )
+
+        decrypted = self._xor(encrypted, key)
+        return json.loads(decrypted.decode())
+
+    def set(self, name: str, value: str, password: str):
+        data = self.load(password)
+        data[name] = value
+        self.save(data, password)
+
+    def get(self, name: str, password: str):
+        data = self.load(password)
+        return data.get(name)
+
+
+def main():
+    vault = VeyronVault()
+
+    print("Veyron Secure Vault")
+    print("--------------------")
+
+    password = getpass("Master password: ")
+
+    while True:
+        command = input("\nCommand (set/get/list/exit): ").strip().lower()
+
+        if command == "set":
+            name = input("Key: ").strip()
+            value = getpass("Value: ")
+            vault.set(name, value, password)
+            print("Stored successfully.")
+
+        elif command == "get":
+            name = input("Key: ").strip()
+            value = vault.get(name, password)
+
+            if value is None:
+                print("Key not found.")
+            else:
+                print(f"Value: {value}")
+
+        elif command == "list":
+            data = vault.load(password)
+            for key in data:
+                print(f"- {key}")
+
+        elif command == "exit":
+            break
+
+        else:
+            print("Unknown command.")
+
+
+if __name__ == "__main__":
+    main()
